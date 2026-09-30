@@ -1,0 +1,1138 @@
+// =========================================================================
+// DNCER: GESTIÓN GLOBAL DE COMUNIDAD DE BAILE, ORGANIZACIONES Y EVENTOS
+// =========================================================================
+
+
+// =========================================================================
+// 1. ENUMS
+// =========================================================================
+
+enum global_role {
+  superadmin
+  user
+}
+
+enum verification_status {
+  not_requested
+  pending
+  verified
+  rejected
+  suspended
+}
+
+enum organization_type {
+  academy
+  event_brand
+  crew
+}
+
+enum organization_role {
+  owner
+  admin
+  instructor
+  student
+}
+
+enum event_type {
+  open_class
+  workshop
+  festival
+  battle
+  competition
+  cypher
+  party
+  audition
+  show
+  other
+}
+
+enum session_type {
+  class
+  competition
+  show
+  battle
+  cypher
+  party
+  audition
+  other
+}
+
+enum session_status {
+  scheduled
+  cancelled
+  completed
+}
+
+enum session_participant_role {
+  instructor
+  competitor
+  judge
+  staff
+}
+
+enum session_participant_status {
+  registered
+  confirmed
+  waitlisted
+  cancelled
+  attended
+  no_show
+}
+
+enum event_style {
+  dancehall
+  afro_dance
+  hip_hop
+  popping
+  locking
+  salsa
+  bachata
+  all_styles
+  commercial
+}
+
+enum reservation_status {
+  pending_approval
+  confirmed
+  rejected
+  cancelled
+}
+
+enum payment_status {
+  pending
+  processing
+  paid
+  failed
+  rejected
+  refunded
+  partially_refunded
+}
+
+enum membership_access_type {
+  credits
+  unlimited
+  style_based
+  specific_templates
+}
+
+enum event_status {
+  draft
+  pending_approval
+  published
+  cancelled
+  completed
+}
+
+enum order_status {
+  pending
+  paid
+  cancelled
+  refunded
+}
+
+enum order_item_type {
+  reservation
+  ticket
+  membership
+}
+
+enum user_membership_status {
+  active
+  exhausted
+  expired
+  cancelled
+}
+
+enum payment_mode {
+  direct
+  platform
+}
+
+enum payment_provider {
+  onvo
+  stripe
+  manual
+}
+
+enum payment_method {
+  sinpe_movil
+  card
+  cash
+  bank_transfer
+}
+
+enum payment_account_status {
+  pending
+  active
+  restricted
+  disabled
+}
+
+enum location_request_status {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum event_access_type {
+  reservation
+  ticket
+}
+
+enum ticket_status {
+  valid
+  used
+  cancelled
+  refunded
+}
+
+enum event_capacity_mode {
+  ticket
+  session
+}
+
+enum discount_type {
+  percentage
+  fixed_amount
+}
+
+enum discount_scope {
+  order
+  event
+  ticket
+  membership
+}
+
+enum instructor_invite_status {
+  pending
+  accepted
+  expired
+  revoked
+}
+
+enum instructor_assignment_role {
+  primary
+  substitute
+}
+
+enum invoice_status {
+  draft
+  issued
+  void
+}
+
+// =========================================================================
+// 2. IDENTIDAD Y USUARIOS
+// =========================================================================
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  first_name varchar [not null]
+  last_name varchar [not null]
+
+  global_role global_role [default: 'user']
+
+  // Capacidad global para crear organizaciones/eventos independientes.
+  organizer_status verification_status [default: 'not_requested']
+  organizer_verified_at timestamp
+
+  instagram_handle varchar
+  phone varchar
+  profile_image_url varchar
+  bio text
+
+  country_code varchar
+  city varchar
+
+  is_active boolean [default: true]
+  username varchar [unique]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Verificación de identidad de la PERSONA.
+// No pertenece específicamente al rol de instructor ni de organizador.
+// Un usuario se verifica una sola vez y esa identidad puede reutilizarse
+// para distintas capacidades dentro de dncer.
+Table user_identity_verifications {
+  user_id uuid [pk]
+
+  status verification_status [not null, default: 'not_requested']
+
+  // Proveedor externo de verificación/KYC.
+  provider varchar
+  provider_verification_id varchar [unique]
+
+  verified_at timestamp
+  created_at timestamp [default: `now()`]
+}
+
+
+// Extensión 1:0..1 de users.
+// La existencia de este registro indica que el usuario tiene perfil
+// de instructor dentro de dncer.
+//
+// IMPORTANTE:
+// Esto NO significa que pueda ser agregado arbitrariamente a eventos.
+// Para aparecer como instructor de un evento debe aceptar la invitación
+// correspondiente o ser agregado mediante un flujo autorizado.
+Table instructor_profiles {
+  user_id uuid [pk]
+
+  is_active boolean [not null, default: true]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// =========================================================================
+// 3. ORGANIZACIONES
+// =========================================================================
+
+Table organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  type organization_type [not null]
+  country_code varchar [not null, note: 'Código ISO: CR, MX, CO, etc.']
+
+  name varchar [not null]
+  slug varchar [not null]
+
+  description text
+  logo_url varchar
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (country_code, slug) [unique]
+  }
+}
+
+Table academies {
+  id uuid [pk, default: `gen_random_uuid()`]
+  organization_id uuid [not null, unique]
+
+  phone varchar
+  email varchar
+  website_url varchar
+
+  allow_location_requests boolean
+  show_availability boolean [default: false]
+
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Regla de negocio:
+// solo un user con organizer_status = verified puede crear una organización.
+//
+// Después de creada, otros usuarios pueden pertenecer a ella sin necesitar
+// organizer_status = verified.
+Table organization_members {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  organization_id uuid [not null]
+  user_id uuid [not null]
+
+  role organization_role [not null]
+
+  joined_at timestamp [default: `now()`]
+
+  indexes {
+    (organization_id, user_id) [unique]
+  }
+}
+
+
+// =========================================================================
+// 4. LOCATIONS / SEDES
+// =========================================================================
+
+Table locations {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  academy_id uuid [not null]
+
+  name varchar [not null]
+  address varchar [not null]
+
+  google_place_id varchar
+  google_maps_url varchar
+
+  lat numeric
+  lng numeric
+
+  capacity int
+
+  created_at timestamp [default: `now()`]
+
+}
+
+
+Table spaces {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  location_id uuid [not null]
+
+  name varchar [not null, note: 'Ej. Salón Principal, Salón B']
+  capacity int
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table location_business_hours {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  location_id uuid [not null]
+
+  day_of_week int [not null, note: '1=Lunes ... 7=Domingo']
+
+  opens_at time [not null]
+  closes_at time [not null]
+
+  indexes {
+    (location_id, day_of_week) [unique]
+  }
+}
+
+
+// Cierre excepcional de una sede física.
+// Ej.: vacaciones, mantenimiento, feriado especial.
+// No representa un cambio de fecha de un evento.
+Table location_closures {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  location_id uuid [not null]
+
+  starts_at timestamp [not null]
+  ends_at timestamp [not null]
+
+  reason varchar
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Solicitud para utilizar una sede registrada que pertenece
+// a otra organización.
+Table location_requests {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_id uuid [not null]
+
+  location_id uuid [not null]
+  space_id uuid
+
+  requested_by uuid [not null]
+  notes varchar
+
+  status location_request_status [not null, default: 'pending']
+
+  reviewed_by uuid
+  reviewed_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// =========================================================================
+// 5. EVENTOS, SESIONES Y PARTICIPANTES
+// =========================================================================
+
+// EVENT es la identidad estable del evento.
+// Puede representar:
+// - una open class de una sola fecha,
+// - una open class recurrente cada 2 semanas,
+// - un festival con muchas sesiones,
+// - una competencia, show, batalla, etc.
+//
+// organization_id = null significa que el usuario publica como "Mí".
+// created_by siempre apunta al user que ejecutó la acción.
+Table events {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  // Null = evento personal ("Mí").
+  organization_id uuid
+
+  created_by uuid [not null]
+
+  title varchar [not null]
+  description text
+
+  type event_type [not null]
+  status event_status [not null, default: 'draft']
+  capacity_mode event_capacity_mode [not null]
+
+
+  // Puede ser null para eventos multi-estilo.
+  style event_style
+
+  cover_image_url varchar
+
+  // Opcional. Si existe, describe cómo generar futuras event_sessions.
+  // Ej.: FREQ=WEEKLY;INTERVAL=2
+  recurrence_rule varchar [note: 'RRULE RFC 5545; null si no es recurrente']
+  recurrence_ends_on date
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// EVENT_SESSION es una ocurrencia física/concreta del evento.
+// Toda fecha real vive aquí, aunque el Event tenga una sola sesión.
+Table event_sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_id uuid [not null]
+  created_by uuid [not null]
+
+  type session_type [not null]
+  status session_status [not null, default: 'scheduled']
+
+  // Ubicación registrada.
+  location_id uuid
+  space_id uuid
+
+  // Snapshot de ubicación externa si location_id es null.
+  location_name varchar
+  location_address varchar
+  google_place_id varchar
+  google_maps_url varchar
+  lat numeric
+  lng numeric
+  location_notes varchar
+
+  starts_at timestamp [not null]
+  ends_at timestamp [not null]
+
+  capacity int
+
+  // Para sesiones que se reservan directamente.
+  access_type event_access_type [not null, default: 'reservation']
+  price numeric [not null, default: 0]
+  currency varchar [not null, note: 'ISO 4217: CRC, USD, GTQ, MXN, etc.']
+  payment_mode payment_mode [not null, default: 'direct']
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (event_id, starts_at)
+  }
+}
+
+
+// Especialización 1:0..1 de event_sessions.
+// Se usa cuando event_sessions.type = class.
+// Sirve para open classes, workshops y clases dentro de festivales.
+Table session_class {
+  session_id uuid [pk]
+
+  level varchar
+  notes text
+}
+
+
+// Especialización 1:0..1 de event_sessions.
+// Se usa cuando event_sessions.type = competition.
+// Una competencia puede tener varias sesiones/rondas.
+Table session_competition {
+  session_id uuid [pk]
+
+  round_name varchar
+  format varchar
+  max_competitors int
+  registration_closes_at timestamp
+}
+
+
+// Roster operativo de una sesión.
+// Aquí viven alumnos, instructores, competidores, jueces y staff.
+// reservation_id / ticket_id son opcionales porque no toda participación
+// necesariamente proviene de una compra.
+Table session_participants {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  session_id uuid [not null]
+
+  // Puede ser null para asistentes guest comprados por ticket.
+  user_id uuid
+  participant_name varchar
+  participant_email varchar
+
+  role session_participant_role [not null]
+  status session_participant_status [not null, default: 'registered']
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (session_id, user_id, role) [unique]
+  }
+}
+
+
+// =========================================================================
+// 6. INSTRUCTORES
+// =========================================================================
+
+// Instructor asociado al Event como configuración por defecto.
+// En eventos recurrentes puede copiarse como session_participant(role=instructor)
+// cuando se crea cada event_session.
+Table event_instructors {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_id uuid [not null]
+  user_id uuid [not null]
+  is_active      boolean
+  is_substitute  boolean
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (event_id, user_id) [unique]
+  }
+}
+
+
+// Invitación por enlace.
+// Puede apuntar al Event completo o a una EventSession concreta.
+//
+// Regla XOR:
+// exactamente uno entre event_id y event_session_id debe tener valor.
+Table instructor_invites {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_id uuid
+  event_session_id uuid
+
+  created_by uuid [not null]
+
+  token varchar [not null, unique]
+
+  status instructor_invite_status [not null, default: 'pending']
+
+  expires_at timestamp [not null]
+
+  accepted_by uuid
+  accepted_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// =========================================================================
+// 7. MEMBRESÍAS Y RESERVACIONES
+// =========================================================================
+
+Table membership_plans {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  organization_id uuid [not null]
+
+  name varchar [not null]
+  description text
+
+  access_type membership_access_type [not null]
+
+  // Solo para style_based.
+  style event_style
+
+  // Solo para credits.
+  credits_included int
+
+  duration_days int [not null, default: 30]
+
+  price numeric [not null]
+  currency varchar [not null, note: 'ISO 4217: CRC, USD, GTQ, MXN, etc.']
+
+  is_active boolean [default: true]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Define qué Events están cubiertos por un plan.
+// Si el Event es recurrente, el acceso aplica a sus EventSessions
+// según las reglas del plan.
+Table membership_allowed {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  membership_plan_id uuid [not null]
+  event_id uuid [not null]
+
+  indexes {
+    (membership_plan_id, event_id) [unique]
+  }
+}
+
+
+Table user_memberships {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  user_id uuid [not null]
+  membership_plan_id uuid [not null]
+
+  status user_membership_status [default: 'active']
+
+  credits_remaining int
+
+  starts_at timestamp [not null, default: `now()`]
+  expires_at timestamp [not null]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table membership_adjustments {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  user_membership_id uuid [not null]
+
+  days_added int [not null]
+  reason varchar [not null]
+
+  created_by uuid [not null]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table reservations {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  user_id uuid [not null]
+  event_session_id uuid [not null]
+
+  ticket_id uuid
+  user_membership_id uuid
+
+  status reservation_status [default: 'pending_approval']
+  checked_in_at timestamp
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (user_id, event_session_id) [unique]
+  }
+}
+
+
+// =========================================================================
+// 8. TICKETING
+// =========================================================================
+
+Table event_tickets {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_id uuid [not null]
+
+  name varchar [not null, note: 'Ej. General, Early Bird, VIP']
+  description text
+
+  price numeric [not null]
+  currency varchar [not null, note: 'ISO 4217: CRC, USD, GTQ, MXN, etc.']
+
+  capacity int
+
+  sales_start_at timestamp
+  sales_end_at timestamp
+
+  requires_attendee_info boolean [default: false]
+
+  is_active boolean [default: true]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table tickets {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  event_ticket_id uuid [not null]
+  order_item_id uuid [not null]
+
+  owner_user_id uuid
+
+  attendee_name varchar
+  attendee_email varchar
+
+  ticket_code varchar [unique, not null]
+
+  status ticket_status [not null, default: 'valid']
+
+  checked_in_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+Table event_ticket_sessions {
+  event_ticket_id uuid [not null]
+  event_session_id uuid [not null]
+
+  indexes {
+    (event_ticket_id, event_session_id) [pk]
+  }
+}
+
+
+
+// =========================================================================
+// 9. ÓRDENES Y DESCUENTOS
+// =========================================================================
+
+Table orders {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  // Nullable para guest checkout.
+  user_id uuid
+
+  buyer_name varchar [not null]
+  buyer_email varchar [not null]
+  buyer_phone varchar
+
+  // Regla XOR:
+  // exactamente uno debe tener valor.
+  seller_user_id uuid
+  seller_organization_id uuid
+
+  order_number varchar [not null, unique]
+
+  status order_status [not null, default: 'pending']
+
+  currency varchar [not null, note: 'ISO 4217: CRC, USD, GTQ, MXN, etc.']
+
+  subtotal numeric [not null]
+  discount numeric [not null, default: 0]
+  tax numeric [not null, default: 0]
+  total numeric [not null]
+
+  paid_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Regla:
+// según type, exactamente uno entre reservation_id,
+// event_ticket_id y membership_plan_id debe tener valor.
+Table order_items {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  order_id uuid [not null]
+
+  type order_item_type [not null]
+
+  reservation_id uuid
+  event_ticket_id uuid
+  membership_plan_id uuid
+
+  description varchar [not null]
+
+  quantity int [not null, default: 1]
+  unit_price numeric [not null]
+  total numeric [not null]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table discounts {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  // Null permite descuentos creados por organizadores independientes.
+  organization_id uuid
+
+  created_by uuid [not null]
+
+  name varchar [not null]
+  description text
+
+  code varchar
+
+  type discount_type [not null]
+  value numeric [not null]
+
+  // Usado cuando type = fixed_amount.
+  currency varchar [note: 'ISO 4217; null para descuentos porcentuales']
+
+  scope discount_scope [not null]
+
+  starts_at timestamp
+  ends_at timestamp
+
+  max_uses int
+  max_uses_per_user int [default: 1]
+
+  minimum_order_amount numeric
+
+  is_active boolean [default: true]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// Según scope, apunta al recurso permitido.
+// Para scope = order puede no necesitar target específico.
+Table discount_allowed {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  discount_id uuid [not null]
+
+  event_id uuid
+  event_ticket_id uuid
+  membership_plan_id uuid
+
+  indexes {
+    (discount_id, event_id) [unique]
+    (discount_id, event_ticket_id) [unique]
+    (discount_id, membership_plan_id) [unique]
+  }
+}
+
+
+Table order_discounts {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  order_id uuid [not null]
+  discount_id uuid [not null]
+
+  amount_applied numeric [not null]
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (order_id, discount_id) [unique]
+  }
+}
+
+
+// =========================================================================
+// 10. PAGOS
+// =========================================================================
+
+// Cuenta conectada a ONVO, Stripe, etc.
+//
+// Regla XOR:
+// exactamente uno entre user_id y organization_id debe tener valor.
+Table payment_accounts {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  user_id uuid
+  organization_id uuid
+
+  provider payment_provider [not null]
+  provider_account_id varchar [not null]
+
+  status payment_account_status [not null, default: 'pending']
+
+  created_at timestamp [default: `now()`]
+
+  indexes {
+    (provider, provider_account_id) [unique]
+  }
+}
+
+
+// Métodos directos/manuales.
+//
+// Regla XOR:
+// exactamente uno entre user_id y organization_id debe tener valor.
+Table direct_payment_methods {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  user_id uuid
+  organization_id uuid
+
+  method payment_method [not null]
+
+  sinpe_phone varchar
+  instructions text
+
+  is_active boolean [default: true]
+
+  created_at timestamp [default: `now()`]
+}
+
+
+Table payments {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  order_id uuid [not null]
+
+  payment_account_id uuid
+
+  amount numeric [not null]
+  currency varchar [not null, note: 'ISO 4217: CRC, USD, GTQ, MXN, etc.']
+
+  mode payment_mode [not null]
+  method payment_method [not null]
+  provider payment_provider [not null]
+
+  provider_payment_id varchar
+
+  platform_fee numeric [not null, default: 0]
+
+  receipt_image_url varchar
+
+  status payment_status [not null, default: 'pending']
+
+  verified_by uuid
+  processed_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+Table invoices {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  order_id uuid [not null, unique]
+
+  invoice_number varchar [not null, unique]
+
+  status invoice_status [not null, default: 'draft']
+
+  // Snapshot del comprador
+  customer_name varchar [not null]
+  customer_email varchar [not null]
+  customer_phone varchar
+
+  // Snapshot del emisor
+  issuer_name varchar [not null]
+
+  // Snapshot financiero
+  currency varchar [not null]
+
+  subtotal numeric [not null]
+  discount numeric [not null, default: 0]
+  tax numeric [not null, default: 0]
+  total numeric [not null]
+
+  issued_at timestamp
+
+  created_at timestamp [default: `now()`]
+}
+
+
+// =========================================================================
+// 11. RELACIONES
+// =========================================================================
+
+// USERS / IDENTITY / INSTRUCTORS
+Ref: user_identity_verifications.user_id - users.id [delete: cascade]
+Ref: instructor_profiles.user_id - users.id [delete: cascade]
+
+// ORGANIZATIONS
+Ref: organization_members.organization_id > organizations.id [delete: cascade]
+Ref: organization_members.user_id > users.id [delete: cascade]
+Ref: academies.organization_id - organizations.id [delete: cascade]
+
+// LOCATIONS
+Ref: locations.academy_id > academies.id [delete: cascade]
+
+Ref: spaces.location_id > locations.id [delete: cascade]
+
+Ref: location_business_hours.location_id > locations.id [delete: cascade]
+Ref: location_closures.location_id > locations.id [delete: cascade]
+
+Ref: location_requests.event_id > events.id [delete: cascade]
+Ref: location_requests.location_id > locations.id
+Ref: location_requests.space_id > spaces.id
+Ref: location_requests.requested_by > users.id
+Ref: location_requests.reviewed_by > users.id
+
+
+// EVENTS
+Ref: events.organization_id > organizations.id [delete: set null]
+Ref: events.created_by > users.id
+
+// EVENT SESSIONS
+Ref: event_sessions.event_id > events.id [delete: cascade]
+Ref: event_sessions.created_by > users.id
+Ref: event_sessions.location_id > locations.id [delete: set null]
+Ref: event_sessions.space_id > spaces.id [delete: set null]
+
+// SESSION SPECIALIZATIONS
+Ref: session_class.session_id - event_sessions.id [delete: cascade]
+Ref: session_competition.session_id - event_sessions.id [delete: cascade]
+
+// SESSION PARTICIPANTS
+Ref: session_participants.session_id > event_sessions.id [delete: cascade]
+Ref: session_participants.user_id > users.id [delete: cascade]
+
+// EVENT INSTRUCTORS
+Ref: event_instructors.event_id > events.id [delete: cascade]
+Ref: event_instructors.user_id > users.id [delete: cascade]
+
+Ref: instructor_invites.event_id > events.id [delete: cascade]
+Ref: instructor_invites.event_session_id > event_sessions.id [delete: cascade]
+Ref: instructor_invites.created_by > users.id
+Ref: instructor_invites.accepted_by > users.id [delete: set null]
+
+// MEMBERSHIPS
+Ref: membership_plans.organization_id > organizations.id [delete: cascade]
+
+Ref: membership_allowed.membership_plan_id > membership_plans.id [delete: cascade]
+Ref: membership_allowed.event_id > events.id [delete: cascade]
+
+Ref: user_memberships.user_id > users.id [delete: cascade]
+Ref: user_memberships.membership_plan_id > membership_plans.id
+
+Ref: membership_adjustments.user_membership_id > user_memberships.id [delete: cascade]
+Ref: membership_adjustments.created_by > users.id
+
+// RESERVATIONS
+Ref: reservations.user_id > users.id [delete: cascade]
+Ref: reservations.event_session_id > event_sessions.id [delete: cascade]
+Ref: reservations.user_membership_id > user_memberships.id [delete: set null]
+Ref: reservations.ticket_id > tickets.id [delete: set null]
+
+// TICKETING
+Ref: event_tickets.event_id > events.id [delete: cascade]
+Ref: event_ticket_sessions.event_ticket_id > event_tickets.id [delete: cascade]
+Ref: event_ticket_sessions.event_session_id > event_sessions.id [delete: cascade]
+
+
+Ref: tickets.event_ticket_id > event_tickets.id
+Ref: tickets.order_item_id > order_items.id
+Ref: tickets.owner_user_id > users.id [delete: set null]
+
+// ORDERS
+Ref: orders.user_id > users.id [delete: set null]
+Ref: orders.seller_user_id > users.id
+Ref: orders.seller_organization_id > organizations.id
+
+Ref: order_items.order_id > orders.id [delete: cascade]
+Ref: order_items.reservation_id > reservations.id [delete: set null]
+Ref: order_items.event_ticket_id > event_tickets.id [delete: set null]
+Ref: order_items.membership_plan_id > membership_plans.id [delete: set null]
+
+//INVOICE
+Ref: invoices.order_id > orders.id
+
+// DISCOUNTS
+Ref: discounts.organization_id > organizations.id [delete: cascade]
+Ref: discounts.created_by > users.id
+
+Ref: discount_allowed.discount_id > discounts.id [delete: cascade]
+Ref: discount_allowed.event_id > events.id [delete: cascade]
+Ref: discount_allowed.event_ticket_id > event_tickets.id [delete: cascade]
+Ref: discount_allowed.membership_plan_id > membership_plans.id [delete: cascade]
+
+Ref: order_discounts.order_id > orders.id [delete: cascade]
+Ref: order_discounts.discount_id > discounts.id
+
+// PAYMENT ACCOUNTS / DIRECT METHODS
+Ref: payment_accounts.user_id > users.id [delete: cascade]
+Ref: payment_accounts.organization_id > organizations.id [delete: cascade]
+
+Ref: direct_payment_methods.user_id > users.id [delete: cascade]
+Ref: direct_payment_methods.organization_id > organizations.id [delete: cascade]
+
+// PAYMENTS
+Ref: payments.order_id > orders.id [delete: cascade]
+Ref: payments.payment_account_id > payment_accounts.id [delete: set null]
+Ref: payments.verified_by > users.id [delete: set null]
