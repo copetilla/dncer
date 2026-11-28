@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import Navbar from "@/components/navbar/navbar";
-import "./discovery.css";
+import PublicPageShell from "@/components/marketing/PublicPageShell";
 
 export default function PublicLayout({ children }: { children: ReactNode }) {
-  return <div className="discovery-shell"><Navbar />{children}</div>;
+  return <PublicPageShell>{children}</PublicPageShell>;
 }

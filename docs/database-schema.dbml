@@ -12,6 +12,13 @@ enum global_role {
   user
 }
 
+enum subscription_status {
+  active
+  past_due
+  cancelled
+  expired
+}
+
 enum verification_status {
   not_requested
   pending
@@ -324,6 +331,47 @@ Table academies {
 
 
   created_at timestamp [default: `now()`]
+}
+
+Table subscription_plans {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  code varchar [not null, unique]
+  name varchar [not null]
+  description text
+
+  monthly_session_limit int [note: 'Must be greater or equal than 0; null means unlimited']
+
+  is_active boolean [not null, default: true]
+
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table subscriptions {
+  id uuid [pk, default: `gen_random_uuid()`]
+
+  subscription_plan_id uuid [not null]
+
+  user_id uuid
+  organization_id uuid
+
+  status subscription_status [not null, default: 'active']
+
+  starts_at timestamp [not null, default: `now()`]
+  ends_at timestamp
+
+  current_period_starts_at timestamp [not null]
+  current_period_ends_at timestamp [not null]
+
+  cancel_at_period_end boolean [not null, default: false]
+  cancelled_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, status)
+    (organization_id, status)
+  }
 }
 
 
@@ -1083,6 +1131,13 @@ Ref: user_memberships.membership_plan_id > membership_plans.id
 
 Ref: membership_adjustments.user_membership_id > user_memberships.id [delete: cascade]
 Ref: membership_adjustments.created_by > users.id
+
+//Subscriptions
+
+Ref: subscriptions.subscription_plan_id > subscription_plans.id
+
+Ref: subscriptions.user_id > users.id [delete: cascade]
+Ref: subscriptions.organization_id > organizations.id [delete: cascade]
 
 // RESERVATIONS
 Ref: reservations.user_id > users.id [delete: cascade]
